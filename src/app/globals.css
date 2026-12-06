@@ -1,0 +1,42 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-thai), ui-sans-serif, system-ui, sans-serif;
+}
+
+/*
+  Brand palette (Tailwind defaults)
+  Primary   teal-600   #0D9488  — buttons, sidebar, top bar
+  Accent    amber-500  #F59E0B  — highlights, appointment alerts, badges
+  Surface   slate-50   #F8FAFC  — page background; white cards & tables
+  Text      slate-900  #0F172A  — headings; slate-600 #475569 — body
+*/
+
+@layer base {
+  /* Edge/IE built-in password reveal: our PasswordInput has its own "แสดง" toggle */
+  input::-ms-reveal,
+  input::-ms-clear {
+    display: none;
+  }
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    background: #f8fafc;
+    color: #475569;
+  }
+
+  h1, h2, h3, h4 {
+    color: #0f172a;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: white;
+  }
+}

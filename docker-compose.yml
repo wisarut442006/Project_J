@@ -1,0 +1,15 @@
+﻿services:
+  db:
+    image: postgres:17-alpine
+    container_name: vet-hospital-db
+    environment:
+      POSTGRES_USER: vet
+      POSTGRES_PASSWORD: vetpass
+      POSTGRES_DB: vet_hospital
+      TZ: Asia/Bangkok
+    ports:
+      - "5544:5432"
+    volumes:
+      - vetdb:/var/lib/postgresql/data
+volumes:
+  vetdb:

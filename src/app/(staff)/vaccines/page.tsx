@@ -1,0 +1,161 @@
+"use client";
+import { useState } from "react";
+import { useHasRole } from "@/components/auth";
+import { PetPicker } from "@/components/PetPicker";
+import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Modal, PageHeader, Select, Stat, Table, Tabs, Td, useToast } from "@/components/ui";
+import { api, bkkDate, fmtDate, SPECIES_EMOJI, useApi } from "@/lib/client";
+
+export default function VaccinesPage() {
+  const isVet = useHasRole("VET");
+  const toast = useToast();
+  const [tab, setTab] = useState<"due" | "history">("due");
+  const [days, setDays] = useState("30");
+  const due = useApi<any[]>(tab === "due" ? `/vaccinations?view=due&days=${days}` : null);
+  const history = useApi<any[]>(tab === "history" ? "/vaccinations?view=history" : null);
+  const [book, setBook] = useState<any>(null);
+  const [record, setRecord] = useState(false);
+
+  const overdue = (due.data ?? []).filter((v) => v.days_left < 0).length;
+  const week = (due.data ?? []).filter((v) => v.days_left >= 0 && v.days_left <= 7).length;
+
+  return (
+    <>
+      <PageHeader
+        title="ตารางและประวัติวัคซีน"
+        subtitle="ติดตามกำหนดฉีดเข็มถัดไป แจ้งเตือนเจ้าของ และสร้างนัดฉีดวัคซีน"
+        actions={isVet && <Button icon="plus" onClick={() => setRecord(true)}>บันทึกวัคซีน (ฉีดจากที่อื่น)</Button>}
+      />
+      {tab === "due" && due.data && (
+        <div className="mb-6 grid gap-4 sm:grid-cols-3">
+          <Stat icon="alert" tone="rose" label="เลยกำหนดแล้ว" value={overdue} />
+          <Stat icon="syringe" tone="amber" label="ครบกำหนดใน 7 วัน" value={week} />
+          <Stat icon="calendar" label={`ทั้งหมดใน ${days} วัน`} value={due.data.length} />
+        </div>
+      )}
+      <Card pad={false}>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4">
+          <Tabs value={tab} onChange={setTab} tabs={[{ value: "due", label: "กำหนดการฉีด" }, { value: "history", label: "ประวัติการฉีด" }]} />
+          {tab === "due" && (
+            <Select value={days} onChange={(e) => setDays(e.target.value)} className="w-44">
+              <option value="7">ภายใน 7 วัน</option>
+              <option value="30">ภายใน 30 วัน</option>
+              <option value="90">ภายใน 90 วัน</option>
+            </Select>
+          )}
+        </div>
+        {tab === "due" && (
+          <>
+            <ErrorBox error={due.error} />
+            {!due.data ? <Loading /> : !due.data.length ? <Empty text="ไม่มีวัคซีนที่ครบกำหนด" icon="syringe" /> : (
+              <Table head={["สัตว์เลี้ยง", "วัคซีน", "ฉีดล่าสุด", "กำหนดเข็มถัดไป", "เจ้าของ", ""]}>
+                {due.data.map((v) => (
+                  <tr key={v.vaccine_record_id} className="hover:bg-slate-50">
+                    <Td><span className="font-medium text-slate-900">{SPECIES_EMOJI[v.species]} {v.pet_name}</span></Td>
+                    <Td>{v.vaccine_name}<span className="block text-xs text-slate-500">เข็มที่ {v.dose_no} → {v.dose_no + 1}</span></Td>
+                    <Td>{fmtDate(v.vaccinated_at)}</Td>
+                    <Td>
+                      <span className="text-slate-900">{fmtDate(v.next_due_date)}</span>{" "}
+                      <Badge tone={v.days_left < 0 ? "rose" : v.days_left <= 7 ? "amber" : "teal"}>
+                        {v.days_left < 0 ? `เลย ${-v.days_left} วัน` : v.days_left === 0 ? "วันนี้" : `อีก ${v.days_left} วัน`}
+                      </Badge>
+                    </Td>
+                    <Td>{v.owner_name}<span className="block text-xs text-slate-500">{v.owner_phone}</span></Td>
+                    <Td className="text-right">
+                      <div className="flex justify-end gap-2">
+                        <a href={`tel:${v.owner_phone}`} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-sm text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">โทร</a>
+                        <Button size="sm" variant="accent" icon="calendar" onClick={() => setBook(v)}>สร้างนัด</Button>
+                      </div>
+                    </Td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </>
+        )}
+        {tab === "history" && (
+          <>
+            {!history.data ? <Loading /> : !history.data.length ? <Empty /> : (
+              <Table head={["วันที่ฉีด", "สัตว์เลี้ยง", "วัคซีน", "เข็มที่", "เข็มถัดไป", "สัตวแพทย์", "หมายเหตุ"]}>
+                {history.data.map((v) => (
+                  <tr key={v.vaccine_record_id}>
+                    <Td>{fmtDate(v.vaccinated_at)}</Td>
+                    <Td><span className="font-medium text-slate-900">{SPECIES_EMOJI[v.species]} {v.pet_name}</span><span className="block text-xs text-slate-500">{v.owner_name}</span></Td>
+                    <Td>{v.vaccine_name}</Td>
+                    <Td className="tabular-nums">{v.dose_no}</Td>
+                    <Td>{fmtDate(v.next_due_date)}</Td>
+                    <Td>{v.vet_name ?? "-"}</Td>
+                    <Td className="max-w-[200px] truncate text-xs">{v.notes ?? "-"}</Td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </>
+        )}
+      </Card>
+
+      <BookVaccine item={book} onClose={() => setBook(null)} onSaved={() => { setBook(null); toast("สร้างนัดฉีดวัคซีนแล้ว"); }} />
+      <RecordVaccine open={record} onClose={() => setRecord(false)} onSaved={() => { setRecord(false); toast("บันทึกวัคซีนแล้ว"); due.reload(); history.reload(); }} />
+    </>
+  );
+}
+
+function BookVaccine({ item, onClose, onSaved }: { item: any; onClose: () => void; onSaved: () => void }) {
+  const [date, setDate] = useState("");
+  const [time, setTime] = useState("10:00");
+  const [err, setErr] = useState<string | null>(null);
+  const [last, setLast] = useState<any>(null);
+  if (item !== last) {
+    setLast(item);
+    if (item) {
+      setDate(item.next_due_date < bkkDate() ? bkkDate(1) : item.next_due_date);
+      setErr(null);
+    }
+  }
+  async function save() {
+    try {
+      await api("/appointments", { body: { pet_id: item.pet_id, appointment_at: `${date}T${time}`, type: "vaccine", reason: `${item.vaccine_name} เข็มที่ ${item.dose_no + 1}` } });
+      onSaved();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+  return (
+    <Modal open={!!item} onClose={onClose} title={`นัดฉีดวัคซีน — ${item?.pet_name ?? ""}`} footer={<><Button variant="secondary" onClick={onClose}>ยกเลิก</Button><Button onClick={save}>บันทึกนัด</Button></>}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <ErrorBox error={err} />
+        <p className="text-sm text-slate-600 sm:col-span-2">{item?.vaccine_name} เข็มที่ {(item?.dose_no ?? 0) + 1}</p>
+        <Field label="วันที่"><Input type="date" min={bkkDate()} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Field label="เวลา"><Input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></Field>
+      </div>
+    </Modal>
+  );
+}
+
+function RecordVaccine({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
+  const [pet, setPet] = useState<any>(null);
+  const [f, setF] = useState({ vaccine_name: "", dose_no: "1", vaccinated_at: bkkDate(), next_due_date: bkkDate(365), notes: "" });
+  const [err, setErr] = useState<string | null>(null);
+  async function save() {
+    if (!pet) return setErr("กรุณาเลือกสัตว์เลี้ยง");
+    try {
+      await api("/vaccinations", { body: { ...f, pet_id: pet.pet_id, dose_no: Number(f.dose_no) } });
+      setPet(null);
+      onSaved();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+  return (
+    <Modal open={open} onClose={onClose} title="บันทึกประวัติวัคซีน" footer={<><Button variant="secondary" onClick={onClose}>ยกเลิก</Button><Button onClick={save}>บันทึก</Button></>}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <ErrorBox error={err} />
+        <Field label="สัตว์เลี้ยง *" className="sm:col-span-2"><PetPicker value={pet} onChange={setPet} /></Field>
+        <Field label="ชื่อวัคซีน *" className="sm:col-span-2"><Input value={f.vaccine_name} onChange={(e) => setF({ ...f, vaccine_name: e.target.value })} /></Field>
+        <Field label="เข็มที่"><Input type="number" min={1} value={f.dose_no} onChange={(e) => setF({ ...f, dose_no: e.target.value })} /></Field>
+        <Field label="วันที่ฉีด"><Input type="date" max={bkkDate()} value={f.vaccinated_at} onChange={(e) => setF({ ...f, vaccinated_at: e.target.value })} /></Field>
+        <Field label="กำหนดเข็มถัดไป"><Input type="date" value={f.next_due_date} onChange={(e) => setF({ ...f, next_due_date: e.target.value })} /></Field>
+        <Field label="หมายเหตุ"><Input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="เช่น ฉีดที่คลินิกอื่น" /></Field>
+      </div>
+    </Modal>
+  );
+}

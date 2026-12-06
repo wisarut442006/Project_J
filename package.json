@@ -1,0 +1,42 @@
+{
+  "name": "vet-hospital",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "db:reset": "tsx db/seed.ts",
+    "db:up": "docker compose up -d",
+    "test:api": "tsx --test tests/backend.test.ts",
+    "dev:https": "next dev --experimental-https --port 3100",
+    "test:api:https": "node --use-system-ca --import tsx --test tests/backend.test.ts",
+    "db:migrate": "tsx db/migrate.ts"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "jose": "^6.3.0",
+    "next": "16.5.0",
+    "nodemailer": "^10.6.4",
+    "pdfkit": "^0.21.0",
+    "pg": "^8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^20",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pdfkit": "^0.17.7",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.0",
+    "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
+    "typescript": "^5"
+  }
+}
