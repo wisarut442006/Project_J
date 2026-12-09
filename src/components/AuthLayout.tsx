@@ -1,8 +1,9 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Logo } from "@/components/AppShell";
 import { Icon } from "@/components/icons";
-import { cx, Modal, Spinner } from "@/components/ui";
+import { Button, cx, Input, Modal, Spinner } from "@/components/ui";
+import { api } from "@/lib/client";
 
 /** Two-column auth screen: teal brand panel (desktop) + form column. */
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
@@ -334,4 +335,120 @@ export function OtpPopup({
       </div>
     </Modal>
   );
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+type Sent = { email: string; resend_after: number; dev_otp?: string };
+
+/**
+ * E-mail field with an "ยืนยันอีเมล" button: sends an OTP to the typed address, verifies it in a popup,
+ * then locks the field. Used by owner and clinic sign-up (both use /auth/register/send-otp + verify-otp,
+ * which leave the e-mail ticket cookie that the final sign-up call needs).
+ * Render `field` inside the form and `popup` outside it (its buttons must not submit the form).
+ */
+export function useVerifiedEmail(label = "อีเมล") {
+  const [value, setValue] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [verified, setVerified] = useState(false);
+  const [left, setLeft] = useCountdown();
+  const close = useCallback(() => setOpen(false), []);
+
+  function reset() {
+    setSentTo(null);
+    setDevOtp(null);
+    setVerified(false);
+  }
+  async function requestOtp() {
+    const email = value.trim().toLowerCase();
+    const r = await api<Sent>("/auth/register/send-otp", { body: { email } });
+    setSentTo(email);
+    setDevOtp(r.dev_otp ?? null);
+    setLeft(r.resend_after);
+  }
+  async function verify() {
+    if (sentTo && sentTo === value.trim().toLowerCase()) return setOpen(true);
+    if (!EMAIL_RE.test(value.trim())) return setError("กรุณากรอกอีเมลให้ถูกต้องก่อน");
+    setSending(true);
+    setError(null);
+    try {
+      await requestOtp();
+      setOpen(true);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const field = (
+    <div>
+      <label htmlFor="reg-email" className="mb-1 block text-sm font-medium text-slate-700">{label}</label>
+      <div className="flex gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Input
+            id="reg-email"
+            type="email"
+            required
+            autoComplete="email"
+            placeholder="name@example.com"
+            value={value}
+            disabled={verified}
+            className={cx(verified && "pr-9 !bg-emerald-50 !text-slate-700")}
+            onChange={(e) => {
+              setValue(e.target.value);
+              setError(null);
+              if (sentTo) reset(); // the code went to the previous address
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !verified) {
+                e.preventDefault();
+                verify();
+              }
+            }}
+          />
+          {verified && <Icon name="check" size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-emerald-600" />}
+        </div>
+        {!verified && (
+          <Button type="button" variant="secondary" onClick={verify} loading={sending} className="shrink-0 whitespace-nowrap">
+            {sentTo ? "กรอก OTP" : "ยืนยันอีเมล"}
+          </Button>
+        )}
+      </div>
+      {error ? (
+        <p className="mt-1 text-xs text-rose-600">{error}</p>
+      ) : verified ? (
+        <p className="mt-1 flex items-center gap-1 text-xs font-medium text-emerald-700"><Icon name="check" size={14} /> ยืนยันอีเมลแล้ว</p>
+      ) : sentTo ? (
+        <p className="mt-1 text-xs text-amber-700">ส่งรหัสแล้ว แต่ยังไม่ได้ยืนยัน กด &quot;กรอก OTP&quot;</p>
+      ) : (
+        <p className="mt-1 text-xs text-slate-500">ระบบจะส่งรหัส OTP 6 หลักไปยังอีเมลนี้</p>
+      )}
+    </div>
+  );
+
+  const popup = (
+    <OtpPopup
+      key={sentTo ?? ""}
+      open={open}
+      onClose={close}
+      email={sentTo}
+      devOtp={devOtp}
+      verify={async (otp) => {
+        await api("/auth/register/verify-otp", { body: { email: sentTo, otp } });
+      }}
+      onVerified={() => {
+        setVerified(true);
+        setDevOtp(null);
+        setOpen(false);
+      }}
+      resendLeft={left}
+      onResend={requestOtp}
+    />
+  );
+
+  return { email: value.trim().toLowerCase(), verified, field, popup, reset };
 }

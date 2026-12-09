@@ -1,9 +1,22 @@
 import { badRequest, body, conflict, notFound, oneOf, optNum, optStr, reqInt, reqStr, route } from "@/lib/api";
+import { DOSE_UNITS, dosageLabel, FREQUENCY_LABEL, ROUTE_LABEL, TIMING_LABEL } from "@/lib/medical";
 import { withTransaction } from "@/lib/db";
 import { addInvoiceItems, getOrCreatePendingInvoice, type NewItem } from "@/lib/services/billing";
 import { dispenseFEFO, type DispenseResult } from "@/lib/services/stock";
 
-type RxIn = { medicine_id: unknown; quantity: unknown; dosage?: unknown };
+type RxIn = {
+  medicine_id: unknown;
+  quantity: unknown;
+  dosage?: unknown; // free-text extra instruction
+  dose_amount?: unknown;
+  dose_unit?: unknown;
+  route?: unknown;
+  frequency?: unknown;
+  timing?: unknown;
+  duration_days?: unknown;
+};
+const optOneOf = <T extends string>(v: unknown, allowed: readonly T[], field: string): T | null =>
+  v === undefined || v === null || v === "" ? null : oneOf(v, allowed, field);
 type VaxIn = { medicine_id: unknown; dose_no?: unknown; next_due_date?: unknown; notes?: unknown };
 type FollowUpIn = { appointment_at?: unknown; type?: unknown; reason?: unknown };
 
@@ -26,6 +39,10 @@ export const POST = route<{ id: string }>(
     const vax = (Array.isArray(b.vaccinations) ? b.vaccinations : []) as VaxIn[];
     const serviceIds = (Array.isArray(b.service_ids) ? b.service_ids : []).map((s) => reqInt(s, "service_id"));
     const followUp = (b.follow_up ?? null) as FollowUpIn | null;
+    const differentials = (Array.isArray(b.differential_diagnoses) ? b.differential_diagnoses : [])
+      .map((d) => (typeof d === "string" ? d.trim().slice(0, 200) : ""))
+      .filter(Boolean)
+      .slice(0, 20);
 
     return withTransaction(async (c) => {
       const visit = (
@@ -37,13 +54,16 @@ export const POST = route<{ id: string }>(
       if (!visit) throw notFound("ไม่พบคิว");
       if (visit.status !== "IN_PROGRESS") throw conflict("ต้องเรียกคิวเข้าห้องตรวจก่อนบันทึกการรักษา (สถานะ IN_PROGRESS)");
 
-      const weight = optNum(b.weight_kg);
+      // vitals default to the triage values recorded on the visit
+      const weight = optNum(b.weight_kg) ?? visit.weight_kg;
       const t = (
         await c.query(
-          `INSERT INTO treatments (visit_id, vet_id, weight_kg, temperature_c, heart_rate, symptoms, examination, diagnosis, procedures, plan)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING treatment_id`,
-          [visitId, user.userId, weight, optNum(b.temperature_c), optNum(b.heart_rate), symptoms, optStr(b.examination), diagnosis,
-           optStr(b.procedures), optStr(b.plan)],
+          `INSERT INTO treatments (visit_id, vet_id, weight_kg, temperature_c, heart_rate, respiratory_rate, hpi, symptoms, examination,
+                                   differential_diagnoses, diagnosis, procedures, plan, advice, internal_note)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING treatment_id`,
+          [visitId, user.userId, weight, optNum(b.temperature_c) ?? visit.temperature_c, optNum(b.heart_rate) ?? visit.heart_rate,
+           optNum(b.respiratory_rate) ?? visit.respiratory_rate, optStr(b.hpi) ?? visit.hpi, symptoms, optStr(b.examination),
+           differentials, diagnosis, optStr(b.procedures), optStr(b.plan), optStr(b.advice), optStr(b.internal_note)],
         )
       ).rows[0];
       if (weight) await c.query(`UPDATE pets SET weight_kg = $1 WHERE pet_id = $2`, [weight, visit.pet_id]);
@@ -65,8 +85,23 @@ export const POST = route<{ id: string }>(
       for (const r of rx) {
         const medicineId = reqInt(r.medicine_id, "medicine_id");
         const qty = reqInt(r.quantity, "จำนวนยา");
-        await c.query(`INSERT INTO prescriptions (treatment_id, medicine_id, quantity, dosage) VALUES ($1,$2,$3,$4)`,
-          [t.treatment_id, medicineId, qty, optStr(r.dosage)]);
+        const structured = {
+          dose_amount: optNum(r.dose_amount),
+          dose_unit: optOneOf(r.dose_unit, DOSE_UNITS, "หน่วยขนาดยา"),
+          route: optOneOf(r.route, Object.keys(ROUTE_LABEL), "วิธีให้ยา"),
+          frequency: optOneOf(r.frequency, Object.keys(FREQUENCY_LABEL), "ความถี่"),
+          timing: optOneOf(r.timing, Object.keys(TIMING_LABEL), "เวลาให้ยา"),
+          duration_days: r.duration_days ? reqInt(r.duration_days, "จำนวนวัน") : null,
+        };
+        if (structured.dose_amount != null && structured.dose_amount <= 0) throw badRequest("ขนาดยาต้องมากกว่า 0");
+        // printed label: structured parts + any free-text note
+        const label = dosageLabel(structured, optStr(r.dosage)) || null;
+        await c.query(
+          `INSERT INTO prescriptions (treatment_id, medicine_id, quantity, dosage, dose_amount, dose_unit, route, frequency, timing, duration_days)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+          [t.treatment_id, medicineId, qty, label, structured.dose_amount, structured.dose_unit, structured.route, structured.frequency,
+           structured.timing, structured.duration_days],
+        );
         const d = await dispenseFEFO(c, medicineId, qty, { type: "treatment", id: t.treatment_id }, user.userId);
         dispensed.push(d);
         items.push({ item_type: d.category === "vaccine" ? "vaccine" : "medicine", description: d.name, quantity: qty,

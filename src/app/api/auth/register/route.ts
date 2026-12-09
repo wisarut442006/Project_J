@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { ApiError, badRequest, body, conflict, publicRoute, reqPassword, reqPhone, reqStr } from "@/lib/api";
 import { EMAIL_TICKET_COOKIE, readCookie, verifyEmailTicket } from "@/lib/auth";
 import { withTransaction } from "@/lib/db";
-import { createOwnerAccount, issueSession, loadAuthUser } from "@/lib/services/session";
+import { createOwnerAccount, reqActiveClinic, issueSession, loadAuthUser } from "@/lib/services/session";
 
 // POST /api/auth/register — Public: sign-up step 3. Needs the ticket from /register/verify-otp;
 // the e-mail comes from the ticket, not from the form. Creates the OWNER account and signs in.
@@ -20,7 +20,8 @@ export const POST = publicRoute(async ({ req }) => {
   const userId = await withTransaction(async (c) => {
     const taken = await c.query(`SELECT 1 FROM users WHERE lower(email) = $1`, [email]);
     if (taken.rowCount) throw conflict("อีเมลนี้มีบัญชีอยู่แล้ว กรุณาเข้าสู่ระบบ");
-    return createOwnerAccount(c, { email, fullName, phone, passwordHash });
+    const clinicId = await reqActiveClinic(c, b.clinic_id);
+    return createOwnerAccount(c, { clinicId, email, fullName, phone, passwordHash });
   });
 
   const res = await issueSession((await loadAuthUser(userId))!);

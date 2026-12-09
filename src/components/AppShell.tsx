@@ -7,7 +7,7 @@ import { logout, useMe } from "./auth";
 import { Icon } from "./icons";
 import { cx } from "./ui";
 
-export function Logo({ light }: { light?: boolean }) {
+export function Logo({ light, subtitle = "โรงพยาบาลสัตว์" }: { light?: boolean; subtitle?: string }) {
   return (
     <div className="flex items-center gap-2.5">
       <div className={cx("grid size-9 place-items-center rounded-xl", light ? "bg-white/15 text-white" : "bg-teal-600 text-white")}>
@@ -15,7 +15,7 @@ export function Logo({ light }: { light?: boolean }) {
       </div>
       <div className="leading-tight">
         <p className={cx("font-bold", light ? "text-white" : "text-slate-900")}>PetCare</p>
-        <p className={cx("text-[11px]", light ? "text-teal-100" : "text-slate-500")}>โรงพยาบาลสัตว์</p>
+        <p className={cx("max-w-[160px] truncate text-[11px]", light ? "text-teal-100" : "text-slate-500")} title={subtitle}>{subtitle}</p>
       </div>
     </div>
   );
@@ -36,7 +36,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const sidebar = (
     <nav className="flex h-full flex-col bg-teal-700 bg-gradient-to-b from-teal-600 to-teal-800 text-teal-50">
       <div className="px-5 py-5">
-        <Logo light />
+        <Logo light subtitle={me.clinic?.name} />
       </div>
       <ul className="flex-1 space-y-0.5 overflow-y-auto px-3">
         {items.map((n) => {

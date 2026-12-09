@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api, SPECIES_LABEL } from "@/lib/client";
 import { Button, ErrorBox, Field, Input, Modal, Select, Textarea, useToast } from "./ui";
 
-export function OwnerModal({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: (o: any) => void }) {
+export function OwnerModal({ open, onClose, onSaved, owner }: { open: boolean; onClose: () => void; onSaved: (o: any) => void; owner?: any }) {
   const toast = useToast();
   const empty = { full_name: "", phone: "", email: "", address: "", line_id: "", portal_password: "" };
   const [f, setF] = useState(empty);
@@ -13,7 +13,7 @@ export function OwnerModal({ open, onClose, onSaved }: { open: boolean; onClose:
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setF(empty);
+      setF(owner ? { ...empty, ...Object.fromEntries(Object.keys(empty).map((k) => [k, owner[k] ?? ""])), portal_password: "" } : empty);
       setErr(null);
     }
   }
@@ -21,8 +21,10 @@ export function OwnerModal({ open, onClose, onSaved }: { open: boolean; onClose:
   async function save() {
     setBusy(true);
     try {
-      const o = await api("/owners", { body: f });
-      toast(`ลงทะเบียนเจ้าของ ${o.hn} เรียบร้อย`);
+      const o = owner
+        ? await api(`/owners/${owner.owner_id}`, { method: "PATCH", body: f })
+        : await api("/owners", { body: f });
+      toast(owner ? "บันทึกข้อมูลเจ้าของแล้ว" : `ลงทะเบียนเจ้าของ ${o.hn} เรียบร้อย`);
       onSaved(o);
     } catch (e) {
       setErr((e as Error).message);
@@ -31,7 +33,7 @@ export function OwnerModal({ open, onClose, onSaved }: { open: boolean; onClose:
     }
   }
   return (
-    <Modal open={open} onClose={onClose} title="ลงทะเบียนเจ้าของสัตว์ใหม่" footer={<><Button variant="secondary" onClick={onClose}>ยกเลิก</Button><Button loading={busy} onClick={save}>บันทึก</Button></>}>
+    <Modal open={open} onClose={onClose} title={owner ? `แก้ไขข้อมูลเจ้าของ — ${owner.hn}` : "ลงทะเบียนเจ้าของสัตว์ใหม่"} footer={<><Button variant="secondary" onClick={onClose}>ยกเลิก</Button><Button loading={busy} onClick={save}>บันทึก</Button></>}>
       <div className="grid gap-4 sm:grid-cols-2">
         <ErrorBox error={err} />
         <Field label="ชื่อ-นามสกุล *" className="sm:col-span-2"><Input value={f.full_name} onChange={set("full_name")} /></Field>
@@ -39,9 +41,11 @@ export function OwnerModal({ open, onClose, onSaved }: { open: boolean; onClose:
         <Field label="LINE ID"><Input value={f.line_id} onChange={set("line_id")} /></Field>
         <Field label="อีเมล" className="sm:col-span-2"><Input type="email" value={f.email} onChange={set("email")} /></Field>
         <Field label="ที่อยู่" className="sm:col-span-2"><Textarea value={f.address} onChange={set("address")} rows={2} /></Field>
-        <Field label="รหัสผ่านพอร์ทัลเจ้าของสัตว์ (ถ้าต้องการเปิดบัญชี)" hint="ต้องระบุอีเมลด้วย เจ้าของจะเข้าดูประวัติสัตว์และจองนัดได้เอง" className="sm:col-span-2">
-          <Input type="password" value={f.portal_password} onChange={set("portal_password")} />
-        </Field>
+        {!owner && (
+          <Field label="รหัสผ่านพอร์ทัลเจ้าของสัตว์ (ถ้าต้องการเปิดบัญชี)" hint="ต้องระบุอีเมลด้วย เจ้าของจะเข้าดูประวัติสัตว์และจองนัดได้เอง" className="sm:col-span-2">
+            <Input type="password" value={f.portal_password} onChange={set("portal_password")} />
+          </Field>
+        )}
       </div>
     </Modal>
   );

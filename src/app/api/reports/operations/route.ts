@@ -4,7 +4,7 @@ import { queryOne } from "@/lib/db";
 const TODAY = `(now() AT TIME ZONE 'Asia/Bangkok')::date`;
 
 // GET /api/reports/operations — staff dashboard without financial figures
-export const GET = route(["RECEPTIONIST", "VET", "MANAGER"], async () =>
+export const GET = route(["RECEPTIONIST", "VET", "NURSE", "MANAGER"], async () =>
   queryOne(
     `SELECT
        (SELECT count(*)::int FROM visits WHERE visit_date = ${TODAY} AND status <> 'CANCELLED') AS cases_today,

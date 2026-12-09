@@ -1,6 +1,6 @@
 "use client";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useDeferredValue, useRef, useState } from "react";
 import { Icon } from "@/components/icons";
 import { PetPicker } from "@/components/PetPicker";
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Modal, PageHeader, SearchInput, Select, Table, Tabs, Td, cx, useToast } from "@/components/ui";
@@ -49,7 +49,7 @@ function Billing() {
               </ul>
             )}
           </Card>
-          {sel ? <InvoicePanel key={sel} id={sel} onPaid={pending.reload} /> : <Card><Empty text="เลือกบิลเพื่อชำระเงิน" icon="receipt" /></Card>}
+          {sel ? <InvoicePanel key={sel} id={sel} onPaid={() => { setSelId(sel); pending.reload(); }} /> : <Card><Empty text="เลือกบิลเพื่อชำระเงิน" icon="receipt" /></Card>}
         </div>
       ) : (
         <History />
@@ -70,6 +70,7 @@ function InvoicePanel({ id, onPaid }: { id: number; onPaid: () => void }) {
   const [add, setAdd] = useState({ kind: "service", ref: "", qty: "1", desc: "", price: "" });
   const [busy, setBusy] = useState(false);
   const [paid, setPaid] = useState<any>(null);
+  const [printing, setPrinting] = useState(false);
 
   if (error) return <ErrorBox error={error} />;
   if (!inv) return <Loading />;
@@ -101,6 +102,7 @@ function InvoicePanel({ id, onPaid }: { id: number; onPaid: () => void }) {
     try {
       const r = await api("/invoices/pay", { body: { invoice_id: id, payment_method: method, discount: Number(discount) || 0, paid_amount: method === "cash" ? Number(received) || total : total } });
       setPaid(r);
+      setPrinting(true); // receipt print dialog pops up right away — no tab switching
       toast(`รับชำระ ${baht(r.total)} บาท เรียบร้อย`);
       reload();
       onPaid();
@@ -122,6 +124,7 @@ function InvoicePanel({ id, onPaid }: { id: number; onPaid: () => void }) {
         </div>
         <div className="flex items-center gap-2">
           <Badge tone={isPending ? "amber" : "emerald"}>{isPending ? "รอชำระ" : "ชำระแล้ว"}</Badge>
+          {!isPending && <Button size="sm" variant="secondary" icon="printer" onClick={() => setPrinting(true)}>พิมพ์ใบเสร็จ</Button>}
           <a href={`/api/invoices/${id}/pdf`} target="_blank" className="inline-flex h-8 items-center gap-1 rounded-lg px-3 text-sm text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"><Icon name="download" size={16} /> PDF</a>
         </div>
       </div>
@@ -176,6 +179,7 @@ function InvoicePanel({ id, onPaid }: { id: number; onPaid: () => void }) {
                   ))}
                 </div>
               </Field>
+              {method === "qr" && <PromptPayQr invoiceId={id} discount={Number(discount) || 0} />}
               <div className="grid grid-cols-2 gap-3">
                 <Field label="ส่วนลด (บาท)"><Input type="number" min={0} value={discount} onChange={(e) => setDiscount(e.target.value)} /></Field>
                 {method === "cash" && <Field label="รับเงินมา (บาท)"><Input type="number" min={0} value={received} onChange={(e) => setReceived(e.target.value)} placeholder={total.toFixed(2)} /></Field>}
@@ -196,17 +200,75 @@ function InvoicePanel({ id, onPaid }: { id: number; onPaid: () => void }) {
           {isPending && method === "cash" && received && <div className={cx("flex justify-between", change < 0 ? "text-rose-600" : "text-slate-900")}><span>เงินทอน</span><span className="tabular-nums font-semibold">{change < 0 ? "เงินไม่พอ" : baht(change)}</span></div>}
           {isPending && (
             <Button className="mt-3 w-full" size="md" loading={busy} disabled={!inv.items.length || (method === "cash" && !!received && change < 0)} onClick={pay} icon="check">
-              รับชำระเงินและปิดบิล
+              {method === "qr" || method === "transfer" ? "ยืนยันว่าเงินเข้าแล้ว และปิดบิล" : "รับชำระเงินและปิดบิล"}
             </Button>
           )}
         </div>
       </div>
+      <ReceiptPrintModal invoiceId={printing ? id : null} onClose={() => setPrinting(false)} />
     </Card>
+  );
+}
+
+/**
+ * Receipt in a popup that opens the browser's print dialog by itself (the PDF is loaded into an
+ * iframe on this page, so staff never leave the billing screen).
+ */
+function ReceiptPrintModal({ invoiceId, onClose }: { invoiceId: number | null; onClose: () => void }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const printNow = () => {
+    try {
+      frame.current?.contentWindow?.focus();
+      frame.current?.contentWindow?.print();
+    } catch {
+      window.open(`/api/invoices/${invoiceId}/pdf`, "_blank");
+    }
+  };
+  return (
+    <Modal
+      open={invoiceId !== null}
+      onClose={onClose}
+      wide
+      title="พิมพ์ใบเสร็จรับเงิน"
+      footer={<><Button variant="secondary" onClick={onClose}>ปิด</Button><Button icon="printer" onClick={printNow}>พิมพ์อีกครั้ง</Button></>}
+    >
+      {invoiceId !== null && (
+        <iframe
+          ref={frame}
+          src={`/api/invoices/${invoiceId}/pdf#view=FitH`}
+          title="ใบเสร็จรับเงิน"
+          className="h-[65vh] w-full rounded-lg ring-1 ring-slate-200"
+          // the PDF viewer needs a moment after load before it can print
+          onLoad={() => setTimeout(printNow, 600)}
+        />
+      )}
+    </Modal>
+  );
+}
+
+/** PromptPay QR with the bill's net amount. Scanning pays; it does not notify this system. */
+function PromptPayQr({ invoiceId, discount }: { invoiceId: number; discount: number }) {
+  const d = useDeferredValue(discount);
+  const { data, error } = useApi<any>(`/invoices/${invoiceId}/qr?discount=${d}`);
+  if (error) return <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 ring-1 ring-amber-200">{error}</div>;
+  if (!data) return <Loading />;
+  return (
+    <div className="flex flex-col items-center gap-3 rounded-xl bg-white p-4 text-center ring-1 ring-slate-200">
+      <div className="w-52 overflow-hidden rounded-lg ring-1 ring-slate-200 [&>svg]:h-auto [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: data.svg }} />
+      <div className="w-full space-y-1 text-sm">
+        <p className="font-semibold text-[#113566]">Thai QR Payment · พร้อมเพย์</p>
+        <p className="text-slate-600">ผู้รับ: <span className="text-slate-900">{data.receiver}</span></p>
+        <p className="text-slate-600">พร้อมเพย์: <span className="font-mono text-slate-900">{data.promptpay_masked}</span></p>
+        <p className="text-2xl font-bold tabular-nums text-teal-700">{baht(data.amount)} บาท</p>
+        <p className="text-xs text-amber-700">ระบบไม่ได้รับแจ้งเมื่อเงินเข้าโดยอัตโนมัติ — ตรวจยอดในแอปธนาคาร/สลิปก่อนกดปิดบิล</p>
+      </div>
+    </div>
   );
 }
 
 function History() {
   const [q, setQ] = useState("");
+  const [printId, setPrintId] = useState<number | null>(null);
   const [from, setFrom] = useState(bkkDate(-30));
   const [to, setTo] = useState(bkkDate());
   const { data } = useApi<any[]>(`/invoices?status=paid&from=${from}&to=${to}&q=${encodeURIComponent(q)}`);
@@ -229,11 +291,17 @@ function History() {
               <Td>{PAY_METHOD[i.payment_method]}</Td>
               <Td className="font-medium tabular-nums text-slate-900">{baht(i.total)}</Td>
               <Td>{i.received_by_name}</Td>
-              <Td><a href={`/api/invoices/${i.invoice_id}/pdf`} target="_blank" className="inline-flex items-center gap-1 text-sm text-teal-700 hover:underline"><Icon name="download" size={14} /> PDF</a></Td>
+              <Td>
+                <div className="flex items-center gap-3">
+                  <button onClick={() => setPrintId(i.invoice_id)} className="inline-flex items-center gap-1 text-sm text-teal-700 hover:underline"><Icon name="printer" size={14} /> พิมพ์</button>
+                  <a href={`/api/invoices/${i.invoice_id}/pdf`} target="_blank" className="inline-flex items-center gap-1 text-sm text-slate-600 hover:underline"><Icon name="download" size={14} /> PDF</a>
+                </div>
+              </Td>
             </tr>
           ))}
         </Table>
       )}
+      <ReceiptPrintModal invoiceId={printId} onClose={() => setPrintId(null)} />
     </Card>
   );
 }

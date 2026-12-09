@@ -3,7 +3,7 @@ import { query, queryOne } from "@/lib/db";
 
 const CATS = ["exam", "procedure", "lab", "grooming", "other"] as const;
 
-export const GET = route(["RECEPTIONIST", "VET", "MANAGER"], async ({ url }) =>
+export const GET = route(["RECEPTIONIST", "VET", "NURSE", "MANAGER"], async ({ url }) =>
   query(
     `SELECT * FROM services WHERE ($1::boolean OR is_active) ORDER BY category, price`,
     [url.searchParams.get("all") === "1"],

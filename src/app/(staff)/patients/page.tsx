@@ -58,7 +58,7 @@ export default function PatientsPage() {
                     </Td>
                     <Td>{SPECIES_LABEL[p.species]}<span className="block text-xs text-slate-500">{p.breed ?? "-"}</span></Td>
                     <Td>{SEX_LABEL[p.sex]}<span className="block text-xs text-slate-500">{p.age_years != null ? `${p.age_years} ปี` : "-"}{p.weight_kg ? ` · ${p.weight_kg} กก.` : ""}</span></Td>
-                    <Td><span className="text-slate-900">{p.owner_name}</span><span className="block text-xs text-slate-500">{p.hn} · {p.owner_phone}</span></Td>
+                    <Td><Link href={`/patients/owners/${p.owner_id}`} className="text-slate-900 hover:text-teal-700">{p.owner_name}</Link><span className="block text-xs text-slate-500">{p.hn} · {p.owner_phone}</span></Td>
                     <Td>{p.allergies ? <Badge tone="rose">{p.allergies}</Badge> : <span className="text-slate-400">-</span>}</Td>
                     <Td>{fmtDate(p.last_visit)}</Td>
                     <Td className="text-right">
@@ -78,22 +78,39 @@ export default function PatientsPage() {
           <>
             <ErrorBox error={owners.error} />
             {owners.loading && !owners.data ? <Loading /> : !owners.data?.length ? <Empty /> : (
-              <Table head={["HN", "เจ้าของ", "ติดต่อ", "สัตว์เลี้ยง", "พอร์ทัล", ""]}>
+              <Table head={["HN", "เจ้าของ", "ติดต่อ", "จำนวนสัตว์เลี้ยง", "พอร์ทัล", ""]}>
                 {owners.data.map((o) => (
                   <tr key={o.owner_id} className="hover:bg-slate-50">
                     <Td className="font-mono text-xs text-slate-500">{o.hn}</Td>
                     <Td><span className="font-medium text-slate-900">{o.full_name}</span><span className="block max-w-xs truncate text-xs text-slate-500">{o.address ?? ""}</span></Td>
                     <Td>{o.phone}<span className="block text-xs text-slate-500">{o.email ?? ""}</span></Td>
                     <Td>
-                      <div className="flex flex-wrap gap-1">
-                        {o.pets.map((p: any) => (
-                          <Link key={p.pet_id} href={`/patients/${p.pet_id}`}><Badge tone="teal">{SPECIES_EMOJI[p.species]} {p.name}</Badge></Link>
-                        ))}
-                        {!o.pets.length && <span className="text-slate-400">-</span>}
-                      </div>
+                      {o.pet_count ? (
+                        <Link href={`/patients/owners/${o.owner_id}`} className="group block">
+                          <span className="flex items-center gap-2">
+                            <span className="text-lg font-semibold tabular-nums text-slate-900 group-hover:text-teal-700">{o.pet_count}</span>
+                            <span className="text-sm text-slate-600">ตัว</span>
+                            <span className="flex gap-1">
+                              {Object.entries(o.species_count as Record<string, number>).map(([sp, n]) => (
+                                <Badge key={sp} tone="teal">{SPECIES_EMOJI[sp]} {n}</Badge>
+                              ))}
+                            </span>
+                          </span>
+                          <span className="block max-w-[220px] truncate text-xs text-slate-500">
+                            {o.pet_preview}{o.pet_count > 3 ? ` และอีก ${o.pet_count - 3} ตัว` : ""}
+                          </span>
+                        </Link>
+                      ) : <span className="text-slate-400">ยังไม่มี</span>}
                     </Td>
                     <Td>{o.has_portal ? <Badge tone="emerald">เปิดใช้</Badge> : <span className="text-slate-400">-</span>}</Td>
-                    <Td className="text-right">{canEdit && <Button size="sm" variant="secondary" icon="plus" onClick={() => setPetFor(o.owner_id)}>เพิ่มสัตว์</Button>}</Td>
+                    <Td className="text-right">
+                      <div className="flex justify-end gap-2">
+                        {canEdit && <Button size="sm" variant="secondary" icon="plus" onClick={() => setPetFor(o.owner_id)}>เพิ่มสัตว์</Button>}
+                        <Link href={`/patients/owners/${o.owner_id}`} className="inline-flex h-8 items-center gap-1 rounded-lg bg-teal-50 px-3 text-sm font-medium text-teal-700 hover:bg-teal-100">
+                          ดูรายละเอียด <Icon name="chevronRight" size={16} />
+                        </Link>
+                      </div>
+                    </Td>
                   </tr>
                 ))}
               </Table>

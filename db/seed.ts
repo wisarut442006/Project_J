@@ -1,5 +1,5 @@
 // Usage: npm run db:reset   (applies schema.sql then seeds demo data)
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "pg";
 import bcrypt from "bcryptjs";
@@ -41,6 +41,15 @@ async function main() {
   console.log("→ applying schema.sql");
   const schema = readFileSync(join(__dirname, "schema.sql"), "utf8");
   await q(schema.charCodeAt(0) === 0xfeff ? schema.slice(1) : schema);
+  // schema.sql is the base; migrations add the rest (multi-clinic, RLS, ...)
+  const migDir = join(__dirname, "migrations");
+  for (const f of readdirSync(migDir).filter((n) => n.endsWith(".sql")).sort()) {
+    console.log(`→ applying migrations/${f}`);
+    const sql = readFileSync(join(migDir, f), "utf8");
+    await q(sql.charCodeAt(0) === 0xfeff ? sql.slice(1) : sql);
+  }
+  // demo data belongs to clinic #1 (clinic_id columns default to app.clinic_id)
+  await q(`SELECT set_config('app.clinic_id', '1', false)`);
 
   await q("BEGIN");
 
@@ -136,6 +145,11 @@ async function main() {
     );
     medIds[m[0]] = r.medicine_id;
   }
+  // demo dosing data for the OPD calculator — EXAMPLE values only; each clinic sets its own protocol.
+  // No rabbit row for amoxicillin on purpose (oral penicillins are unsafe in rabbits → OPD will not calculate).
+  for (const [code, strength] of [["MED-AMX250", 250], ["MED-MTZ200", 200], ["MED-MLX1", 1], ["MED-PRED5", 5]] as const)
+    await one(`UPDATE medicines SET strength_mg = $2 WHERE code = $1 RETURNING medicine_id`, [code, strength]);
+  await client.query(readFileSync(join(__dirname, "demo-dose-presets.sql"), "utf8"));
   const lot = async (code: string, lotNo: string, expDays: number, qty: number, remaining: number, cost: number) => {
     const r = await one(
       `INSERT INTO stock_lots (medicine_id, lot_number, mfg_date, exp_date, cost_per_unit, qty_received, qty_remaining, received_by)

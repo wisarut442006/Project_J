@@ -9,7 +9,7 @@ import { canAccessPath, homeFor, type Role } from "@/lib/roles";
  * - expired access token but refresh cookie present → let the page load; the client refreshes silently
  */
 /** Pages for signed-out visitors; a signed-in user is sent to their home screen instead. */
-const PUBLIC_PAGES = new Set(["/login", "/register", "/forgot-password"]);
+const PUBLIC_PAGES = new Set(["/login", "/register", "/register/clinic", "/forgot-password"]);
 
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;

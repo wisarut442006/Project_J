@@ -2,7 +2,7 @@ import { badRequest, body, optNum, optStr, reqDate, reqInt, reqStr, route } from
 import { query, withTransaction } from "@/lib/db";
 
 // GET /api/stock-lots?medicine_id= — lots ordered by FEFO
-export const GET = route(["RECEPTIONIST", "VET", "MANAGER"], async ({ url }) => {
+export const GET = route(["RECEPTIONIST", "VET", "NURSE", "MANAGER"], async ({ url }) => {
   const mid = url.searchParams.get("medicine_id");
   return query(
     `SELECT l.*, m.name AS medicine_name, m.unit, u.full_name AS received_by_name,

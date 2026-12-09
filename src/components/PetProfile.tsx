@@ -5,8 +5,9 @@ import { Icon } from "./icons";
 import { Badge, Card, Empty, Tabs } from "./ui";
 
 /** Pet header + medical history / vaccines / appointments tabs. Shared by staff & owner portal. */
-export function PetProfile({ pet, actions, compact }: { pet: any; actions?: React.ReactNode; compact?: boolean }) {
-  const [tab, setTab] = useState<"history" | "vaccines" | "appointments" | "boarding">("history");
+/** `media` (staff page only) adds a medical images tab; the owner portal does not pass it. */
+export function PetProfile({ pet, actions, compact, media }: { pet: any; actions?: React.ReactNode; compact?: boolean; media?: React.ReactNode }) {
+  const [tab, setTab] = useState<"history" | "media" | "vaccines" | "appointments" | "boarding">("history");
   return (
     <div className="space-y-6">
       <Card>
@@ -49,12 +50,15 @@ export function PetProfile({ pet, actions, compact }: { pet: any; actions?: Reac
           onChange={setTab}
           tabs={[
             { value: "history", label: `ประวัติการรักษา (${pet.history.length})` },
+            ...(media ? [{ value: "media" as const, label: "รูป / ผลตรวจ" }] : []),
             { value: "vaccines", label: `วัคซีน (${pet.vaccinations.length})` },
             { value: "appointments", label: "นัดหมาย" },
             { value: "boarding", label: "ฝากเลี้ยง" },
           ]}
         />
       </div>
+
+      {tab === "media" && media}
 
       {tab === "history" && (
         <div className="space-y-3">
@@ -68,10 +72,15 @@ export function PetProfile({ pet, actions, compact }: { pet: any; actions?: Reac
               {h.treatment_id ? (
                 <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
                   <Row k="อาการ" v={h.symptoms} />
+                  <Row k="ประวัติ (HPI)" v={h.hpi} />
                   <Row k="ตรวจร่างกาย" v={h.examination} />
+                  <Row k="วินิจฉัยแยกโรค" v={h.differential_diagnoses?.length ? h.differential_diagnoses.join(", ") : null} />
                   <Row k="หัตถการ" v={h.procedures} />
                   <Row k="แผนการรักษา" v={h.plan} />
-                  <Row k="สัญญาณชีพ" v={[h.weight_kg && `${h.weight_kg} กก.`, h.temperature_c && `${h.temperature_c}°C`, h.heart_rate && `HR ${h.heart_rate}`].filter(Boolean).join(" · ") || null} />
+                  <Row k="คำแนะนำเจ้าของ" v={h.advice} />
+                  <Row k="สัญญาณชีพ" v={[h.weight_kg && `${h.weight_kg} กก.`, h.temperature_c && `${h.temperature_c}°C`, h.heart_rate && `HR ${h.heart_rate}`, h.respiratory_rate && `RR ${h.respiratory_rate}`].filter(Boolean).join(" · ") || null} />
+                  <Row k="บันทึกภายใน (ไม่ส่งต่อ)" v={h.internal_note} />
+                  {h.file_count > 0 && <Row k="ไฟล์แนบ" v={`รูป/ผลตรวจ ${h.file_count} ไฟล์ (ดูแท็บ “รูป / ผลตรวจ”)`} />}
                 </dl>
               ) : (
                 <p className="mt-2 text-sm text-slate-500">อาการเบื้องต้น: {h.chief_complaint ?? "-"} (ยังไม่บันทึกการตรวจ)</p>

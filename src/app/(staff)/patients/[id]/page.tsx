@@ -4,6 +4,7 @@ import { use, useState } from "react";
 import { useHasRole } from "@/components/auth";
 import { PetModal } from "@/components/forms";
 import { Icon } from "@/components/icons";
+import { MedicalFiles } from "@/components/medical";
 import { PetProfile } from "@/components/PetProfile";
 import { Button, ErrorBox, Loading, useToast } from "@/components/ui";
 import { api, useApi } from "@/lib/client";
@@ -19,11 +20,17 @@ export default function PetDetailPage({ params }: { params: Promise<{ id: string
   if (!pet) return <Loading />;
   return (
     <>
-      <Link href="/patients" className="mb-4 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-teal-700">
-        <Icon name="chevronLeft" size={16} /> กลับไปทะเบียน
-      </Link>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <Link href="/patients" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-teal-700">
+          <Icon name="chevronLeft" size={16} /> กลับไปทะเบียน
+        </Link>
+        <Link href={`/patients/owners/${pet.owner_id}`} className="inline-flex items-center gap-1 text-sm font-medium text-teal-700 hover:underline">
+          ดูเจ้าของและสัตว์เลี้ยงทั้งหมดของ {pet.owner_name} <Icon name="chevronRight" size={16} />
+        </Link>
+      </div>
       <PetProfile
         pet={pet}
+        media={<MedicalFiles petId={pet.pet_id} />}
         actions={
           <>
             <Button variant="secondary" size="sm" onClick={() => setEdit(true)}>แก้ไข</Button>

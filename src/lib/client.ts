@@ -20,20 +20,26 @@ async function refreshSession(): Promise<boolean> {
   return refreshing;
 }
 
-/** fetch wrapper for /api: JSON in/out, silent access-token refresh on 401, typed errors */
+/** fetch wrapper for /api: JSON (or FormData) in, JSON out, silent access-token refresh on 401, typed errors */
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}, retry = true): Promise<T> {
+  const form = opts.body instanceof FormData; // multipart upload: the browser sets the boundary header
   const res = await fetch(`/api${path}`, {
     method: opts.method ?? (opts.body ? "POST" : "GET"),
-    headers: opts.body ? { "Content-Type": "application/json" } : undefined,
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    headers: opts.body && !form ? { "Content-Type": "application/json" } : undefined,
+    body: form ? (opts.body as FormData) : opts.body ? JSON.stringify(opts.body) : undefined,
     credentials: "same-origin",
   });
-  if (res.status === 401 && retry && !path.startsWith("/auth/")) {
+  // /auth/* calls never refresh (avoids loops on login/sign-up), except /auth/me which loads the session
+  if (res.status === 401 && retry && (!path.startsWith("/auth/") || path === "/auth/me")) {
     if (await refreshSession()) return api<T>(path, opts, false);
     window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
     throw new HttpError(401, "เซสชันหมดอายุ");
   }
   const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+  // clinic not activated yet (licence not verified) or suspended → licence onboarding
+  if (res.status === 403 && data?.details?.code === "CLINIC_NOT_ACTIVE" && window.location.pathname !== "/onboarding") {
+    window.location.href = "/onboarding";
+  }
   if (!res.ok) throw new HttpError(res.status, data?.error ?? `HTTP ${res.status}`, data?.details);
   return data as T;
 }

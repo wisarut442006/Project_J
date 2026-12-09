@@ -3,12 +3,17 @@ import { badRequest, body, optStr, reqStr, route } from "@/lib/api";
 import { query, withTransaction } from "@/lib/db";
 
 // GET /api/owners?q= — search owner by name / phone / HN
-export const GET = route(["RECEPTIONIST", "VET", "MANAGER"], async ({ url }) => {
+export const GET = route(["RECEPTIONIST", "VET", "NURSE", "MANAGER"], async ({ url }) => {
   const q = url.searchParams.get("q")?.trim() ?? "";
+  // List view stays light for owners with many pets: a count + per-species breakdown, not every pet
   return query(
     `SELECT o.*, (o.user_id IS NOT NULL) AS has_portal,
-            COALESCE(json_agg(json_build_object('pet_id', p.pet_id, 'name', p.name, 'species', p.species, 'breed', p.breed)
-                     ORDER BY p.pet_id) FILTER (WHERE p.pet_id IS NOT NULL), '[]') AS pets
+            count(p.pet_id)::int AS pet_count,
+            count(p.pet_id) FILTER (WHERE NOT p.is_deceased)::int AS active_pet_count,
+            COALESCE((SELECT json_object_agg(s.species, s.n) FROM
+                       (SELECT species, count(*)::int AS n FROM pets WHERE owner_id = o.owner_id GROUP BY species) s), '{}') AS species_count,
+            (SELECT string_agg(name, ', ' ORDER BY pet_id) FROM
+                       (SELECT name, pet_id FROM pets WHERE owner_id = o.owner_id ORDER BY pet_id LIMIT 3) t) AS pet_preview
        FROM owners o
        LEFT JOIN pets p ON p.owner_id = o.owner_id
       WHERE $1 = '' OR o.full_name ILIKE '%' || $1 || '%' OR o.phone ILIKE '%' || $1 || '%'

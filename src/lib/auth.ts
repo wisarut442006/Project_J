@@ -21,10 +21,11 @@ export type AuthUser = {
   name: string;
   roles: Role[];
   ownerId: number | null;
+  clinicId: number;
 };
 
 export async function signAccessToken(u: AuthUser) {
-  return new SignJWT({ email: u.email, name: u.name, roles: u.roles, ownerId: u.ownerId, typ: "access" })
+  return new SignJWT({ email: u.email, name: u.name, roles: u.roles, ownerId: u.ownerId, clinicId: u.clinicId, typ: "access" })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(String(u.userId))
     .setIssuedAt()
@@ -45,12 +46,15 @@ export async function verifyAccessToken(token: string): Promise<AuthUser | null>
   try {
     const { payload } = await jwtVerify(token, accessKey(), { algorithms: ["HS256"] });
     if (payload.typ !== "access") return null;
+    // tokens issued before multi-clinic carry no clinic: treat as expired so the client refreshes
+    if (typeof payload.clinicId !== "number") return null;
     return {
       userId: Number(payload.sub),
       email: payload.email as string,
       name: payload.name as string,
       roles: payload.roles as Role[],
       ownerId: (payload.ownerId as number | null) ?? null,
+      clinicId: payload.clinicId,
     };
   } catch {
     return null;
