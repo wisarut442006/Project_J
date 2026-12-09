@@ -14,7 +14,7 @@ export const POST = route(
 
     return withTransaction(async (c) => {
       // serialize queue-number generation per day
-      await c.query(`SELECT pg_advisory_xact_lock(hashtext('visit-queue:' || (now() AT TIME ZONE 'Asia/Bangkok')::date))`);
+      await c.query(`SELECT pg_advisory_xact_lock(hashtext('visit-queue:' || app_clinic_id() || ':' || (now() AT TIME ZONE 'Asia/Bangkok')::date))`);
 
       const pet = (await c.query(`SELECT pet_id, is_deceased FROM pets WHERE pet_id = $1`, [petId])).rows[0];
       if (!pet) throw new ApiError(404, "ไม่พบสัตว์เลี้ยง");

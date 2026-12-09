@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useHasRole, useMe } from "@/components/auth";
 import { Icon } from "@/components/icons";
+import { TriageModal, VitalFlags } from "@/components/medical";
 import { PetPicker } from "@/components/PetPicker";
 import { Badge, Button, ErrorBox, Field, Modal, PageHeader, Select, Textarea, cx, useToast } from "@/components/ui";
 import { api, fmtTime, SPECIES_EMOJI, useApi } from "@/lib/client";
@@ -23,6 +24,7 @@ export default function QueuePage() {
   const isFront = useHasRole("RECEPTIONIST", "MANAGER");
   const { data, error, reload } = useApi<any[]>("/visits/today");
   const [walkIn, setWalkIn] = useState(false);
+  const [triage, setTriage] = useState<any>(null);
 
   useEffect(() => {
     const t = setInterval(reload, 20000);
@@ -76,14 +78,28 @@ export default function QueuePage() {
                       {v.priority === "urgent" && <Badge tone="rose">ด่วน</Badge>}
                     </div>
                     <p className="mt-2 line-clamp-2 text-sm text-slate-600">{v.chief_complaint ?? "—"}</p>
+                    {v.triaged_at && (
+                      <div className="mt-2 space-y-1.5">
+                        <p className="text-xs tabular-nums text-slate-600">
+                          {[v.weight_kg && `${Number(v.weight_kg)} กก.`, v.temperature_c && `T ${Number(v.temperature_c)}°C`, v.heart_rate && `HR ${v.heart_rate}`, v.respiratory_rate && `RR ${v.respiratory_rate}`].filter(Boolean).join(" · ")}
+                        </p>
+                        <VitalFlags species={v.species} values={v} />
+                      </div>
+                    )}
                     {v.allergies && <p className="mt-1 text-xs font-medium text-rose-600">⚠ แพ้: {v.allergies}</p>}
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                       <span className="flex items-center gap-1"><Icon name="clock" size={12} />เข้าคิว {fmtTime(v.check_in_at)}</span>
                       {v.status === "WAITING" && <span className={v.wait_minutes > 30 ? "font-medium text-amber-600" : ""}>รอ {v.wait_minutes} นาที</span>}
                       {v.appointment_id && <Badge tone="amber">มีนัด</Badge>}
                       {v.doctor_name && <span>{v.doctor_name}</span>}
+                      {v.triaged_at && <Badge tone="emerald">คัดกรองแล้ว{v.triaged_by_name ? ` · ${v.triaged_by_name}` : ""}</Badge>}
                     </div>
-                    <div className="mt-3 flex gap-2">
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {(v.status === "WAITING" || v.status === "IN_PROGRESS") && (
+                        <Button size="sm" variant={v.triaged_at ? "secondary" : "accent"} icon="heart" onClick={() => setTriage(v)}>
+                          {v.triaged_at ? "แก้คัดกรอง" : "คัดกรอง"}
+                        </Button>
+                      )}
                       {v.status === "WAITING" && isVet && (
                         <Button size="sm" className="flex-1" icon="arrowRight" onClick={() => act(`/visits/${v.visit_id}/call`, `เรียกคิว ${v.queue_no} เข้าห้องตรวจ`, () => router.push(`/opd?visit=${v.visit_id}`))}>
                           เรียกคิว
@@ -111,6 +127,7 @@ export default function QueuePage() {
           );
         })}
       </div>
+      <TriageModal visit={triage} onClose={() => setTriage(null)} onSaved={() => { setTriage(null); reload(); }} />
       <WalkInModal open={walkIn} onClose={() => setWalkIn(false)} onSaved={() => { setWalkIn(false); reload(); }} />
     </>
   );

@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import PDFDocument from "pdfkit";
 import { reqInt, route } from "@/lib/api";
+import { queryOne } from "@/lib/db";
 import { getInvoiceFor } from "@/lib/services/invoices";
 
 const FONT = join(process.cwd(), "assets", "fonts", "Sarabun-Regular.ttf");
@@ -18,6 +19,10 @@ const METHOD: Record<string, string> = { cash: "เงินสด", card: "บ�
 export const GET = route<{ id: string }>(["RECEPTIONIST", "MANAGER", "OWNER"], async ({ user, params }) => {
   const inv = await getInvoiceFor(user, reqInt(params.id, "invoice_id"));
   const paid = inv.status === "paid";
+  // the bill's clinic (Row-Level Security: the only row visible in this request)
+  const clinic = await queryOne<{ name: string; address: string | null; phone: string | null; tax_id: string | null }>(
+    `SELECT name, address, phone, tax_id FROM clinics`,
+  );
 
   const doc = new PDFDocument({ size: "A4", margin: 48, info: { Title: inv.invoice_no } });
   doc.registerFont("th", FONT);
@@ -32,8 +37,9 @@ export const GET = route<{ id: string }>(["RECEPTIONIST", "MANAGER", "OWNER"], a
 
   // header band
   doc.rect(0, 0, doc.page.width, 92).fill(TEAL);
-  doc.fillColor("#FFFFFF").font("th-bold").fontSize(20).text("โรงพยาบาลสัตว์ เพ็ทแคร์", L, 24);
-  doc.font("th").fontSize(10).text("123 ถ.สุขภาพดี แขวงรักสัตว์ กรุงเทพฯ 10110 · โทร 02-123-4567", L, 54);
+  doc.fillColor("#FFFFFF").font("th-bold").fontSize(20).text(clinic?.name ?? "", L, 24, { width: W * 0.68, lineBreak: false, ellipsis: true });
+  const contact = [clinic?.address, clinic?.phone && `โทร ${clinic.phone}`, clinic?.tax_id && `เลขผู้เสียภาษี ${clinic.tax_id}`].filter(Boolean).join(" · ");
+  doc.font("th").fontSize(10).text(contact, L, 54, { width: W * 0.68, lineBreak: false, ellipsis: true });
   doc.font("th-bold").fontSize(16).text(paid ? "ใบเสร็จรับเงิน" : "ใบแจ้งค่าบริการ", L, 30, { width: W, align: "right" });
   doc.font("th").fontSize(9).text(paid ? "RECEIPT" : "INVOICE", L, 54, { width: W, align: "right" });
 

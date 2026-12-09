@@ -3,7 +3,19 @@ import { useDeferredValue, useState } from "react";
 import { useHasRole } from "@/components/auth";
 import { Icon } from "@/components/icons";
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Modal, PageHeader, SearchInput, Select, Table, Tabs, Td, Textarea, cx, useToast } from "@/components/ui";
-import { api, baht, bkkDate, fmtDate, num, useApi } from "@/lib/client";
+import { api, baht, bkkDate, fmtDate, num, SPECIES_EMOJI, SPECIES_LABEL, useApi } from "@/lib/client";
+import { FREQUENCY_LABEL, ROUTE_LABEL, TIMING_LABEL } from "@/lib/medical";
+
+/** species shown in the dosing table; bird/other presets (if any) are kept untouched */
+const PRESET_ROWS = ["dog", "cat", "rabbit"] as const;
+type PresetRow = { species: string; dose_mg_per_kg: string; max_dose_mg: string; route: string; frequency: string; timing: string; duration_days: string; note: string };
+const toRow = (species: string, p?: any): PresetRow => ({
+  species,
+  dose_mg_per_kg: p?.dose_mg_per_kg != null ? String(Number(p.dose_mg_per_kg)) : "",
+  max_dose_mg: p?.max_dose_mg != null ? String(Number(p.max_dose_mg)) : "",
+  route: p?.route ?? "PO", frequency: p?.frequency ?? "BID", timing: p?.timing ?? "AFTER_MEAL",
+  duration_days: p?.duration_days != null ? String(p.duration_days) : "", note: p?.note ?? "",
+});
 
 const CAT: Record<string, string> = { medicine: "ยา", vaccine: "วัคซีน", supply: "เวชภัณฑ์" };
 
@@ -217,19 +229,31 @@ function MedicineModal({ med, onClose, onSaved }: { med: any | null; onClose: ()
   const toast = useToast();
   const [f, setF] = useState<any>({});
   const [err, setErr] = useState<string | null>(null);
+  const [pr, setPr] = useState<PresetRow[]>([]);
   const [last, setLast] = useState<any>(undefined);
   if (med !== last) {
     setLast(med);
     if (med) {
       setF({ code: "", name: "", category: "medicine", unit: "เม็ด", indications: "", unit_price: "", reorder_level: "10", is_active: true, ...med });
+      const existing: any[] = med.presets ?? [];
+      setPr([...PRESET_ROWS.map((sp) => toRow(sp, existing.find((p) => p.species === sp))),
+             ...existing.filter((p) => !(PRESET_ROWS as readonly string[]).includes(p.species)).map((p) => toRow(p.species, p))]);
       setErr(null);
     }
+    return null;
   }
   const editing = !!med?.medicine_id;
   const set = (k: string) => (e: React.ChangeEvent<any>) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   async function save() {
     try {
-      await api(editing ? `/medicines/${med.medicine_id}` : "/medicines", { method: editing ? "PATCH" : "POST", body: f });
+      const saved = await api(editing ? `/medicines/${med.medicine_id}` : "/medicines", { method: editing ? "PATCH" : "POST", body: f });
+      if (f.category === "medicine") {
+        const presets = pr.filter((r) => r.dose_mg_per_kg.trim() !== "").map((r) => ({
+          ...r, dose_mg_per_kg: Number(r.dose_mg_per_kg), max_dose_mg: r.max_dose_mg ? Number(r.max_dose_mg) : null,
+          duration_days: r.duration_days ? Number(r.duration_days) : null,
+        }));
+        await api(`/medicines/${saved.medicine_id}/presets`, { method: "PUT", body: { presets } });
+      }
       toast("บันทึกข้อมูลยาแล้ว");
       onSaved();
     } catch (e) {
@@ -237,7 +261,7 @@ function MedicineModal({ med, onClose, onSaved }: { med: any | null; onClose: ()
     }
   }
   return (
-    <Modal open={!!med} onClose={onClose} title={editing ? "แก้ไขข้อมูลยา" : "เพิ่มรายการยา/เวชภัณฑ์"} footer={<><Button variant="secondary" onClick={onClose}>ยกเลิก</Button><Button onClick={save}>บันทึก</Button></>}>
+    <Modal open={!!med} wide onClose={onClose} title={editing ? "แก้ไขข้อมูลยา" : "เพิ่มรายการยา/เวชภัณฑ์"} footer={<><Button variant="secondary" onClick={onClose}>ยกเลิก</Button><Button onClick={save}>บันทึก</Button></>}>
       <div className="grid gap-4 sm:grid-cols-2">
         <ErrorBox error={err} />
         <Field label="รหัส *"><Input value={f.code ?? ""} onChange={set("code")} disabled={editing} /></Field>
@@ -251,6 +275,43 @@ function MedicineModal({ med, onClose, onSaved }: { med: any | null; onClose: ()
         <Field label="ราคาขาย/หน่วย"><Input type="number" step="0.01" value={f.unit_price ?? ""} onChange={set("unit_price")} /></Field>
         <Field label="จุดแจ้งเตือนขั้นต่ำ"><Input type="number" value={f.reorder_level ?? ""} onChange={set("reorder_level")} /></Field>
         <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-700"><input type="checkbox" className="size-4 accent-teal-600" checked={!!f.is_active} onChange={set("is_active")} /> เปิดใช้งาน</label>
+        {f.category === "medicine" && (
+          <>
+            <Field label="ความแรง (mg ต่อ 1 หน่วยนับ)" hint="เช่น 250 = 1 เม็ดมี 250 mg · ใช้คำนวณจำนวนเม็ด/ml"><Input type="number" step="any" value={f.strength_mg ?? ""} onChange={set("strength_mg")} /></Field>
+            <div className="sm:col-span-2">
+              <p className="text-sm font-medium text-slate-700">ค่าตั้งต้นการใช้ยา แยกตามชนิดสัตว์</p>
+              <p className="mb-2 text-xs text-slate-500">
+                หน้า OPD จะเลือกแถวตามชนิดของสัตว์ที่มาตรวจ แล้วคำนวณขนาดยา = น้ำหนัก × mg/kg และกรอกวิธีใช้ให้อัตโนมัติ ·
+                เว้น mg/kg ว่าง = ไม่มีค่าตั้งต้นสำหรับชนิดนั้น (ระบบจะไม่คำนวณแทน) · ตรวจสอบค่าตามแนวทางของคลินิก
+              </p>
+              <div className="overflow-x-auto rounded-lg ring-1 ring-slate-200">
+                <table className="w-full min-w-[760px] text-sm">
+                  <thead className="bg-slate-50 text-xs text-slate-500">
+                    <tr>{["ชนิด", "mg/kg/ครั้ง", "สูงสุด mg/ครั้ง", "วิธีให้", "ความถี่", "มื้อ", "วัน", "หมายเหตุฉลาก"].map((h) => <th key={h} className="px-2 py-2 text-left font-medium">{h}</th>)}</tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {pr.map((r, i) => {
+                      const up = (k: keyof PresetRow) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setPr(pr.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)));
+                      const off = r.dose_mg_per_kg.trim() === "";
+                      return (
+                        <tr key={r.species} className={off ? "bg-slate-50/60" : ""}>
+                          <td className="whitespace-nowrap px-2 py-1.5">{SPECIES_EMOJI[r.species]} {SPECIES_LABEL[r.species]}</td>
+                          <td className="px-1 py-1.5"><Input className="w-20" type="number" step="any" min={0} value={r.dose_mg_per_kg} onChange={up("dose_mg_per_kg")} placeholder="—" aria-label={`mg/kg ${SPECIES_LABEL[r.species]}`} /></td>
+                          <td className="px-1 py-1.5"><Input className="w-20" type="number" step="any" min={0} value={r.max_dose_mg} onChange={up("max_dose_mg")} disabled={off} aria-label="สูงสุด mg" /></td>
+                          <td className="px-1 py-1.5"><Select className="w-24" value={r.route} onChange={up("route")} disabled={off} aria-label="วิธีให้">{Object.keys(ROUTE_LABEL).map((k) => <option key={k} value={k}>{k}</option>)}</Select></td>
+                          <td className="px-1 py-1.5"><Select className="w-24" value={r.frequency} onChange={up("frequency")} disabled={off} aria-label="ความถี่">{Object.keys(FREQUENCY_LABEL).map((k) => <option key={k} value={k}>{k}</option>)}</Select></td>
+                          <td className="px-1 py-1.5"><Select className="w-28" value={r.timing} onChange={up("timing")} disabled={off} aria-label="มื้อ">{Object.entries(TIMING_LABEL).map(([k, l]) => <option key={k} value={k}>{l || "ไม่ระบุ"}</option>)}</Select></td>
+                          <td className="px-1 py-1.5"><Input className="w-16" type="number" min={1} value={r.duration_days} onChange={up("duration_days")} disabled={off} aria-label="วัน" /></td>
+                          <td className="px-1 py-1.5"><Input className="w-40" value={r.note} onChange={up("note")} disabled={off} placeholder="เช่น บดผสมอาหาร" aria-label="หมายเหตุ" /></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        )}
         <Field label="ข้อบ่งใช้" className="sm:col-span-2"><Textarea rows={2} value={f.indications ?? ""} onChange={set("indications")} /></Field>
       </div>
     </Modal>

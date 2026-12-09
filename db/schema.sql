@@ -1,11 +1,13 @@
 ﻿-- =====================================================================
 -- ระบบโรงพยาบาลสัตว์ (Veterinary Hospital System) — PostgreSQL schema
 -- Normalized (3NF) + constraints that protect stock, billing and boarding
+-- Base schema only: db/migrations/*.sql run after it (db:reset does both) and add
+-- multi-clinic tenancy (clinic_id + Row-Level Security), licences and PromptPay.
 -- =====================================================================
 
 CREATE EXTENSION IF NOT EXISTS btree_gist;   -- for cage double-booking exclusion constraint
 
-DROP TABLE IF EXISTS boarding_logs, boardings, cages, invoice_items, invoices,
+DROP TABLE IF EXISTS clinic_license_checks, clinic_documents, clinics, boarding_logs, boardings, cages, invoice_items, invoices,
   stock_movements, prescriptions, vaccinations, treatments, visits, appointments,
   stock_lots, medicines, services, pets, owners, login_throttle, otp_rate, otp_codes, refresh_tokens, user_roles, users, roles CASCADE;
 DROP SEQUENCE IF EXISTS owner_hn_seq, invoice_no_seq;

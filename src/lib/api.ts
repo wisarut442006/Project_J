@@ -1,6 +1,8 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { extractAccessToken, verifyAccessToken, type AuthUser } from "./auth";
+import { getClinicStatus } from "./clinicStatus";
+import { runAsClinic } from "./db";
 import type { Role } from "./roles";
 
 export class ApiError extends Error {
@@ -41,14 +43,17 @@ function wrapResult(result: unknown, status = 200) {
 }
 
 /**
- * RBAC middleware for route handlers.
+ * RBAC + tenant middleware for route handlers.
  * - no/invalid token → 401
  * - authenticated but role not allowed → 403 Forbidden (before the controller runs)
+ * - clinic not activated (licence not verified) or suspended → 403 CLINIC_NOT_ACTIVE,
+ *   except for routes marked { inactiveClinic: true } (onboarding / licence upload)
+ * - the handler runs inside the user's clinic context (Row-Level Security, see lib/db.ts)
  */
 export function route<P = Record<string, string>>(
   roles: Role[] | "any",
   handler: (ctx: Ctx<P>) => Promise<unknown>,
-  opts: { status?: number } = {},
+  opts: { status?: number; inactiveClinic?: boolean } = {},
 ) {
   return async (req: Request, segment: { params: Promise<P> }) => {
     try {
@@ -56,8 +61,14 @@ export function route<P = Record<string, string>>(
       const user = token ? await verifyAccessToken(token) : null;
       if (!user) return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
       if (roles !== "any" && !user.roles.some((r) => roles.includes(r))) throw forbidden();
+      if (!opts.inactiveClinic) {
+        const status = await getClinicStatus(user.clinicId);
+        if (status !== "active")
+          throw new ApiError(403, status === "suspended" ? "คลินิกถูกระงับการใช้งาน" : "คลินิกยังไม่ได้รับการยืนยันใบอนุญาต", { code: "CLINIC_NOT_ACTIVE", status });
+      }
       const params = (await segment?.params) ?? ({} as P);
-      return wrapResult(await handler({ req, user, params, url: new URL(req.url) }), opts.status);
+      const result = await runAsClinic(user.clinicId, () => handler({ req, user, params, url: new URL(req.url) }));
+      return wrapResult(result, opts.status);
     } catch (err) {
       return toResponse(err);
     }
@@ -111,6 +122,13 @@ export function reqDate(v: unknown, field: string): string {
 export function oneOf<T extends string>(v: unknown, allowed: readonly T[], field: string): T {
   if (typeof v !== "string" || !allowed.includes(v as T)) throw badRequest(`${field} ต้องเป็นหนึ่งใน ${allowed.join(", ")}`);
   return v as T;
+}
+
+/** optional positive number (null when blank) */
+export function posOrNull(v: unknown, field: string): number | null {
+  const n = optNum(v);
+  if (n != null && !(n > 0)) throw badRequest(`${field} ต้องมากกว่า 0`);
+  return n;
 }
 
 export const isStaff = (u: AuthUser) => u.roles.some((r) => r !== "OWNER");

@@ -44,3 +44,6 @@ next-env.d.ts
 
 # mkcert dev certificates (next dev --experimental-https)
 /certificates
+
+# medical images (local storage driver) — never commit
+/.media/

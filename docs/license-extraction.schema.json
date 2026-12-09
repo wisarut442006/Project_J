@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://petcare.local/schemas/license-extraction.schema.json",
+  "title": "Clinic licence extraction output",
+  "description": "Key fields read from แบบ สส.๓ (ใบอนุญาตให้ตั้งสถานพยาบาลสัตว์, 7.pdf p.8), แบบ สส.๔ (ใบอนุญาตให้ดำเนินการสถานพยาบาลสัตว์, 7.pdf p.10) and the operator's ใบอนุญาตประกอบวิชาชีพการสัตวแพทย์ (สัตวแพทยสภา). Dates are ISO 8601 Gregorian (พ.ศ. − 543). Stored in clinic_license_checks.extraction; verified by src/lib/license.ts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "source", "ss3", "ss4", "vet_license"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "source": {
+      "description": "manual = typed by the clinic from its uploaded scans; seed-demo = demo data; ocr / ai reserved for automatic extraction",
+      "enum": ["manual", "seed-demo", "ocr", "ai"]
+    },
+    "ss3": { "$ref": "#/$defs/clinicLicense", "properties": { "form_code": { "const": "SS3" } } },
+    "ss4": {
+      "allOf": [
+        { "$ref": "#/$defs/clinicLicense" },
+        {
+          "type": "object",
+          "required": ["vet_license_no"],
+          "properties": {
+            "form_code": { "const": "SS4" },
+            "vet_license_no": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "description": "เลขที่ใบอนุญาตประกอบวิชาชีพฯ of the operating vet as stated for this สส.๔. NOT a printed field on the official form template (which prints only 'ชั้น … สาขา …'); taken from the licence attachment / application สส.๒."
+            }
+          }
+        }
+      ]
+    },
+    "vet_license": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["license_no", "vet_name", "vet_class", "issue_date", "expiry_date"],
+      "properties": {
+        "license_no": { "type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[A-Za-zก-ฮ0-9๐-๙.\\-/ ]{3,40}$" },
+        "vet_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "vet_class": { "type": "string", "examples": ["ชั้นหนึ่ง", "ชั้นสอง", "ชั้นพิเศษ"] },
+        "issue_date": { "type": "string", "format": "date" },
+        "expiry_date": { "type": "string", "format": "date" }
+      }
+    },
+    "documents": {
+      "description": "clinic_documents.doc_id of the scans the fields were read from (filled by the server)",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ss3": { "type": "integer" },
+        "ss4": { "type": "integer" },
+        "vet_license": { "type": "integer" }
+      }
+    }
+  },
+  "$defs": {
+    "clinicLicense": {
+      "type": "object",
+      "required": ["form_code", "license_no", "licensee_name", "clinic_name", "clinic_type", "vet_class", "location", "issue_date", "expiry_date", "markers"],
+      "properties": {
+        "form_code": { "enum": ["SS3", "SS4"], "description": "แบบ สส. ๓ / แบบ สส. ๔ — printed top-right" },
+        "license_no": {
+          "type": "string",
+          "description": "ใบอนุญาตเลขที่ — below the photo box, left. Format is not defined by the announcement; ASSUMED '<office abbreviation> <running no.>/<B.E. year>'. Bangkok: ^(กทม|กท)\\.?\\s?\\d{1,5}/25\\d{2}$ · provinces: ^[ก-ฮ]{2,3}\\.?\\s?\\d{1,5}/25\\d{2}$ (Thai digits accepted, normalised before matching).",
+          "anyOf": [
+            { "pattern": "^\\s*(กทม|กท)\\.?\\s*[0-9๐-๙]{1,5}\\s*/\\s*(25|๒๕)[0-9๐-๙]{2}\\s*$" },
+            { "pattern": "^\\s*[ก-ฮ]{2,3}\\.?\\s*[0-9๐-๙]{1,5}\\s*/\\s*(25|๒๕)[0-9๐-๙]{2}\\s*$" }
+          ],
+          "examples": ["กทม 125/2568", "ชม 45/2567"]
+        },
+        "licensee_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "'อนุญาตให้ …' — สส.๓: ผู้รับอนุญาตให้ตั้ง (person or juristic person); สส.๔: ผู้ดำเนินการ (the operating veterinarian)"
+        },
+        "clinic_name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "'…สถานพยาบาลสัตว์ ชื่อ …'" },
+        "clinic_type": {
+          "enum": ["overnight", "no_overnight"],
+          "description": "'ประเภท …' — สถานพยาบาลสัตว์ประเภทที่มีที่พักสัตว์ป่วยไว้ค้างคืน / ประเภทที่ไม่มีที่พักสัตว์ป่วยไว้ค้างคืน"
+        },
+        "capacity": { "type": ["integer", "null"], "minimum": 0, "description": "'จำนวน … ที่' (overnight places)" },
+        "vet_class": { "type": "string", "description": "'เพื่อประกอบวิชาชีพการสัตวแพทย์ ชั้น …'" },
+        "vet_branch": { "type": "string", "description": "'สาขา …'" },
+        "location": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["house_no", "subdistrict", "district", "province"],
+          "properties": {
+            "house_no": { "type": "string", "minLength": 1, "description": "ตั้งอยู่เลขที่" },
+            "moo": { "type": ["string", "null"], "description": "หมู่ที่" },
+            "soi": { "type": ["string", "null"], "description": "ตรอก/ซอย" },
+            "road": { "type": ["string", "null"], "description": "ถนน" },
+            "subdistrict": { "type": "string", "minLength": 1, "description": "ตำบล/แขวง" },
+            "district": { "type": "string", "minLength": 1, "description": "อำเภอ/เขต" },
+            "province": { "type": "string", "minLength": 1, "description": "จังหวัด" }
+          }
+        },
+        "issue_date": { "type": "string", "format": "date", "description": "'ออกให้ ณ วันที่ … เดือน … พ.ศ. …' (converted to Gregorian)" },
+        "expiry_date": { "type": "string", "format": "date", "description": "'ใบอนุญาตฉบับนี้ให้ใช้ได้จนถึงวันที่ …' — expected issue_date + 3 years − 1 day" },
+        "issuer_name": { "type": ["string", "null"], "description": "name in parentheses under 'ลายมือชื่อ…', above 'ผู้อนุญาต'" },
+        "markers": {
+          "type": "object",
+          "description": "Security features the submitter attests are present on the uploaded scan, with their expected position on the A4 form",
+          "additionalProperties": false,
+          "required": ["garuda", "photo", "signature", "seal"],
+          "properties": {
+            "garuda": { "type": "boolean", "description": "ตราครุฑ — top centre" },
+            "photo": { "type": "boolean", "description": "รูปถ่ายขนาด 4×5 ซม. — top left box" },
+            "signature": { "type": "boolean", "description": "ลายมือชื่อผู้อนุญาต — lower right, above '(…) ผู้อนุญาต'" },
+            "seal": { "type": "boolean", "description": "ตราประทับราชการ — stamped over / beside the signature (not printed on the blank form)" }
+          }
+        }
+      }
+    }
+  }
+}

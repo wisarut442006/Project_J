@@ -3,7 +3,7 @@ import { query, queryOne } from "@/lib/db";
 import { petFields } from "@/lib/services/pets";
 
 // GET /api/pets?q=&owner_id= — search pets
-export const GET = route(["RECEPTIONIST", "VET", "MANAGER"], async ({ url }) => {
+export const GET = route(["RECEPTIONIST", "VET", "NURSE", "MANAGER"], async ({ url }) => {
   const q = url.searchParams.get("q")?.trim() ?? "";
   const ownerId = url.searchParams.get("owner_id");
   return query(

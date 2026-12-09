@@ -1,6 +1,7 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
+import { ApiError } from "../api";
 import { query, queryOne } from "../db";
 import {
   ACCESS_COOKIE,
@@ -22,8 +23,9 @@ export async function loadAuthUser(userId: number): Promise<(AuthUser & { isActi
     is_active: boolean;
     roles: Role[];
     owner_id: number | null;
+    clinic_id: number | null;
   }>(
-    `SELECT u.user_id, u.email, u.full_name, u.is_active,
+    `SELECT u.user_id, u.email, u.full_name, u.is_active, u.clinic_id,
             COALESCE(array_agg(r.code) FILTER (WHERE r.code IS NOT NULL), '{}') AS roles,
             (SELECT owner_id FROM owners o WHERE o.user_id = u.user_id) AS owner_id
        FROM users u
@@ -33,13 +35,14 @@ export async function loadAuthUser(userId: number): Promise<(AuthUser & { isActi
       GROUP BY u.user_id`,
     [userId],
   );
-  if (!row) return null;
+  if (!row || row.clinic_id == null) return null;
   return {
     userId: row.user_id,
     email: row.email,
     name: row.full_name,
     roles: row.roles,
     ownerId: row.owner_id,
+    clinicId: row.clinic_id,
     isActive: row.is_active,
   };
 }
@@ -80,30 +83,43 @@ export async function issueSessionRedirect(user: AuthUser, url: URL) {
   return setSessionCookies(NextResponse.redirect(url), await createTokens(user));
 }
 
+/** Validates a clinic chosen on a public sign-up form: it must exist and be active. */
+export async function reqActiveClinic(c: PoolClient, v: unknown): Promise<number> {
+  const id = Number(v);
+  if (!Number.isInteger(id) || id < 1) throw new ApiError(400, "กรุณาเลือกคลินิก");
+  const r = await c.query(`SELECT 1 FROM clinics WHERE clinic_id = $1 AND status = 'active'`, [id]);
+  if (!r.rowCount) throw new ApiError(400, "คลินิกที่เลือกยังไม่เปิดให้บริการ");
+  return id;
+}
+
 /**
- * Creates an OWNER account (user + role + owners record) inside a transaction.
- * An owners record registered at the front desk with the same e-mail and no portal
+ * Creates an OWNER account (user + role + owners record) in `clinicId`, inside a transaction.
+ * Runs outside the tenant context (public sign-up), so clinic_id is set explicitly.
+ * An owners record registered at that clinic's front desk with the same e-mail and no portal
  * account yet is linked instead of duplicated.
  */
 export async function createOwnerAccount(
   c: PoolClient,
-  a: { email: string; fullName: string; phone: string; passwordHash: string | null; googleSub?: string | null },
+  a: { clinicId: number; email: string; fullName: string; phone: string; passwordHash: string | null; googleSub?: string | null },
 ): Promise<number> {
   const u = await c.query<{ user_id: number }>(
-    `INSERT INTO users (email, password_hash, full_name, phone, google_sub, email_verified_at, last_login_at)
-     VALUES ($1, $2, $3, $4, $5, now(), now()) RETURNING user_id`,
-    [a.email, a.passwordHash, a.fullName, a.phone, a.googleSub ?? null],
+    `INSERT INTO users (clinic_id, email, password_hash, full_name, phone, google_sub, email_verified_at, last_login_at)
+     VALUES ($1, $2, $3, $4, $5, $6, now(), now()) RETURNING user_id`,
+    [a.clinicId, a.email, a.passwordHash, a.fullName, a.phone, a.googleSub ?? null],
   );
   const userId = u.rows[0].user_id;
   await c.query(`INSERT INTO user_roles (user_id, role_id) SELECT $1, role_id FROM roles WHERE code = 'OWNER'`, [userId]);
   const linked = await c.query(
     `UPDATE owners SET user_id = $1
-      WHERE owner_id = (SELECT owner_id FROM owners WHERE lower(email) = $2 AND user_id IS NULL ORDER BY owner_id DESC LIMIT 1)
+      WHERE owner_id = (SELECT owner_id FROM owners WHERE clinic_id = $3 AND lower(email) = $2 AND user_id IS NULL
+                         ORDER BY owner_id DESC LIMIT 1)
       RETURNING owner_id`,
-    [userId, a.email],
+    [userId, a.email, a.clinicId],
   );
   if (!linked.rowCount) {
-    await c.query(`INSERT INTO owners (user_id, full_name, phone, email) VALUES ($1, $2, $3, $4)`, [userId, a.fullName, a.phone, a.email]);
+    await c.query(`INSERT INTO owners (clinic_id, user_id, full_name, phone, email) VALUES ($1, $2, $3, $4, $5)`, [
+      a.clinicId, userId, a.fullName, a.phone, a.email,
+    ]);
   }
   return userId;
 }
